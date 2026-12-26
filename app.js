@@ -448,8 +448,13 @@ Vidimo se na bleji! 🃏`;
   const tipText = (g) => g.t === "F" ? "Finale 1 na 1" : g.t === "A" ? "Protiv svih" : `Protiv ${g.t}`;
   const names = (ids) => ids.map((i) => esc(pname(i))).join(", ").replace(/, ([^,]*)$/, " i $1");
   const goAttr = (nav) => `data-go="${esc(JSON.stringify(nav))}"`;
-  const unpackHand = (r) => Array.isArray(r) ? { w: r[0], j: !!r[1], d: r[2], s: r[3] || {}, n: !!r[4] } : r;
-  const packHand = (h) => h.n ? [h.w, h.j ? 1 : 0, h.d, h.s, 1] : [h.w, h.j ? 1 : 0, h.d, h.s];
+  // ruka u podacima: [ko je završio, žandar, delilac, zbirovi, nezapisano?, vreme upisa u sekundama?]
+  const unpackHand = (r) => Array.isArray(r) ? { w: r[0], j: !!r[1], d: r[2], s: r[3] || {}, n: !!r[4], t: r[5] ? r[5] * 1000 : null } : r;
+  const packHand = (h) => { const a = [h.w, h.j ? 1 : 0, h.d, h.s]; if (h.n || h.t) a.push(h.n ? 1 : 0); if (h.t) a.push(Math.round(h.t / 1000)); return a; };
+  // ⏱ trajanje partije
+  const hhmm = (ms) => { const t = new Date(ms); return `${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`; };
+  const durTxt = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
+  const gDur = (g) => g.ts && g.te && g.te >= g.ts ? g.te - g.ts : null;
   const winCount = (gs) => { const c = {}; gs.forEach((g) => c[g.w] = (c[g.w] || 0) + 1); return c; };
 
   function go(nav, replace) {
@@ -535,7 +540,7 @@ Vidimo se na bleji! 🃏`;
     return `<button class="item" ${goAttr({ g: g.id })}><span class="pno">${g.bookIdx}</span>
       <span class="grow"><span class="muted small">${label || `${g.idx}. partija bleje`}</span>
       <span>${dot(g.w)}<b>${esc(pname(g.w))}</b> ${gdesc(g)}</span>
-      <span class="tags">${n ? `<span class="dtag">${g.zs ? "📒" : "📝"} ${n} ${pl(n, "deljenje", "deljenja", "deljenja")}</span>` : `<span class="muted small">deljenja samo u svesci</span>`}${Stats.hlKind(g.h) ? `<span class="hl">${Stats.hlText(g.h)}</span>` : ""}</span></span><span class="chev">›</span></button>`;
+      <span class="tags">${n ? `<span class="dtag">${g.zs ? "📒" : "📝"} ${n} ${pl(n, "deljenje", "deljenja", "deljenja")}</span>` : `<span class="muted small">deljenja samo u svesci</span>`}${Stats.hlKind(g.h) ? `<span class="hl">${Stats.hlText(g.h)}</span>` : ""}${gDur(g) != null ? `<span class="muted small">⏱ ${durTxt(gDur(g))}</span>` : ""}</span></span><span class="chev">›</span></button>`;
   }
 
   function vBleja(gs) {
@@ -545,6 +550,7 @@ Vidimo se na bleji! 🃏`;
     return `${ptitle(`Bleja ${g0.day} · ${fmtDate(g0.date)}`, `${Stats.DANI[g0.wd]} · ${esc(g0.book)}${bookDay ? ` · ${bookDay}. bleja u svesci` : ""} · ${gs.length} ${pl(gs.length, "partija", "partije", "partija")}`, { book: g0.book })}
       ${crumbs([["Sveske", {}], [g0.book, { book: g0.book }], [`Bleja ${g0.day}`]])}
       <div class="box"><h3 class="cap">Rezultat bleje</h3><div class="tags">${ids.map((id) => `<span class="wtag ${wc[id] ? "" : "zero"}" style="--c:${color(id)}">${esc(pname(id))} ${wc[id] || 0}</span>`).join("")}</div>
+        ${(() => { const t = gs.filter((g) => gDur(g) != null); if (!t.length) return ""; const a = Math.min(...t.map((g) => g.ts)), b = Math.max(...t.map((g) => g.te)), sum = t.reduce((x, g) => x + gDur(g), 0); return `<p class="muted small">⏱ Partije iz zapisnika: ${hhmm(a * 1000)}–${hhmm(b * 1000)}, prosečno ${durTxt(sum / t.length)} po partiji${t.length < gs.length ? ` (${t.length} od ${gs.length})` : ""}.</p>`; })()}
         <button class="ghost small" data-share="${g0.date}">📣 Podeli rezultate</button></div>
       <h3 class="cap">Partije</h3>
       ${gs.map((g) => partItem(g)).join("")}
@@ -555,7 +561,7 @@ Vidimo se na bleji! 🃏`;
     const i = S.games.indexOf(g), prev = S.games[i - 1], next = S.games[i + 1];
     const hands = (g.r || []).map(unpackHand), dig = hands.length && g.o;
     const st = dig ? zCalc(g.o, hands) : null;
-    const tags = `<div class="tags">${dig ? `<span class="dtag">${g.zs ? "📒 Iz sveske" : "📝 Zapisnik"} · ${hands.length} ${pl(hands.length, "deljenje", "deljenja", "deljenja")}</span>` : ""}${Stats.hlKind(g.h) ? `<span class="hl">${Stats.hlText(g.h)}</span>` : ""}<span class="gtag">${tipText(g)}</span></div>`;
+    const tags = `<div class="tags">${dig ? `<span class="dtag">${g.zs ? "📒 Iz sveske" : "📝 Zapisnik"} · ${hands.length} ${pl(hands.length, "deljenje", "deljenja", "deljenja")}</span>` : ""}${Stats.hlKind(g.h) ? `<span class="hl">${Stats.hlText(g.h)}</span>` : ""}<span class="gtag">${tipText(g)}</span>${gDur(g) != null ? `<span class="gtag">⏱ ${durTxt(gDur(g))}</span>` : ""}</div>`;
     let body;
     if (dig) {
       const outs = g.o.filter((id) => st.out[id] != null && !g.l.includes(id) && id !== g.w).sort((a, b) => st.out[a] - st.out[b]);
@@ -564,6 +570,7 @@ Vidimo se na bleji! 🃏`;
         <p>${dot(g.w)}<b>${esc(pname(g.w))}</b> ${g.t === "F" ? `pobedio u finalu protiv <b>${esc(pname(g.l[0]))}</b>` : g.t === "A" ? "pobedio sve odjednom" : `pobedio protiv ${g.t} – ${st.tot[g.w] <= -101 ? "prekid na −101" : "izbacio odjednom"} <b>${names(g.l)}</b>`}${g.l.length && g.l.every((id) => st.tot[id] >= 201) ? ` (${g.l.map((id) => st.tot[id]).join(" · ")})` : ""}.</p>
         ${outs.length ? `<p class="muted">Ispali ranije: ${outs.map((id) => `${esc(pname(id))} (${st.out[id] + 1}. deljenje)`).join(", ")}.</p>` : ""}
         <p class="muted">Prvi delio ${esc(pname(hands[0].d))}${peak != null ? ` · pobednik je u toku partije imao najviše ${peak}` : ""}. D = ko je delio, * = −10, ** = −20 (žandar)${hands.some((h) => Object.values(h.s || {}).includes("x")) ? ", ✗ = ispao (iznos nije zapisan)" : ""}${hands.some((h) => h.n) ? ", ✓ = dobio poslednje deljenje (nije zapisano u svesci)" : ""}.</p>
+        ${gDur(g) != null ? `<p class="muted">⏱ Počela u ${hhmm(g.ts * 1000)}, završena u ${hhmm(g.te * 1000)} — trajala ${durTxt(gDur(g))}.</p>` : ""}
         ${g.zs ? `<p class="muted small">Deljenja prepisana iz sveske; ko je delio računato je po pravilu.</p>` : ""}</div>`;
     } else {
       body = `<div class="box sum"><p>${dot(g.w)}<b>${esc(pname(g.w))}</b> ${g.t === "F" ? `pobedio u finalu protiv <b>${esc(pname(g.l[0]))}</b>` : g.t === "A" ? "pobedio sve" : `pobedio protiv ${names(g.l)}`}.</p>
@@ -638,7 +645,8 @@ Vidimo se na bleji! 🃏`;
     const st = zCalc(o, hands), nd = opt.dealer || null, w = st.end?.w;
     const cols = `grid-template-columns:30px repeat(${o.length}, minmax(0,1fr))`;
     const head = o.map((id) => `<span class="sh">${nd === id ? `<span class="deli">DELI</span>` : ""}<span class="nm" style="color:${color(id)}">${esc(pname(id))}</span></span>`).join("");
-    const rows = st.rows.map((r, i) => `<div class="sr" style="${cols}"><span class="rn">${i + 1}<i class="dl" title="delio ${esc(pname(r.d))}" style="background:${color(r.d)}">D</i></span>${o.map((id) => {
+    const rn = (r, i) => opt.edit ? `<button class="rn rnb" data-zedit="${i}" aria-label="Ispravi ${i + 1}. ruku">${i + 1}<i class="dl" style="background:${color(r.d)}">D</i></button>` : `<span class="rn">${i + 1}<i class="dl" title="delio ${esc(pname(r.d))}" style="background:${color(r.d)}">D</i></span>`;
+    const rows = st.rows.map((r, i) => `<div class="sr${opt.editing === i ? " editing" : ""}" style="${cols}">${rn(r, i)}${o.map((id) => {
       const c = r.cells[id];
       if (!c) return `<span class="sc gone"></span>`;
       if (c.unk) return `<span class="sc outc" title="ispao, iznos nije zapisan">✗</span>`;
@@ -1214,7 +1222,8 @@ x - x 119**</pre>
   function vZap() {
     ensureDraft();
     const z = zLoad();
-    if (z?.cur) { const st = zCalc(z.cur.o, z.cur.hands); return st.end ? vZapEnd(z, st) : vZapHand(z, st); }
+    if (z?.cur && S.zEdit != null && S.zEdit < z.cur.hands.length) return vZapEdit(z);
+    if (z?.cur) { S.zEdit = null; const st = zCalc(z.cur.o, z.cur.hands); return st.end ? vZapEnd(z, st) : vZapHand(z, st); }
     return vZapStart(z);
   }
   const zIntro = () => `<p class="small muted">Vodiš partiju deljenje po deljenje: posle svake ruke tapni ko je završio i upiši zbir karata ostalih. Aplikacija sabira, duplira kod žandara, izbacuje na 201, prepoznaje kraj i upisuje partiju. Sveska može da se vodi paralelno.${liveTopic() ? "" : " <b>Za praćenje uživo upiši ntfy temu u Unos → ⚙️ Podešavanja.</b>"}</p>`;
@@ -1254,8 +1263,9 @@ x - x 119**</pre>
     const ready = H.w && others.every((id) => H.s[id] !== undefined && H.s[id] !== "");
     const dayGames = (D.days.find((d) => d.date === z.date) ? D.games.filter((g) => g.day === D.days.find((d) => d.date === z.date).n) : []);
     const prev = (id) => { const v = H.s[id]; if (v === undefined || v === "") return `${st.tot[id]}`; const nt = st.tot[id] + (+v) * (H.j ? 2 : 1); return `${st.tot[id]} → ${nt}${nt >= 201 ? " · ispada" : ""}`; };
-    return `<div class="zhead"><div><b>Zapisnik · ${dayGames.length + 1}. partija</b><span>${fmtDate(z.date)} · ${esc(z.book)} #${bookIdxIn(D, z.date, z.book, null)} · ruka ${nh}</span></div>${liveTopic() ? `<span class="livebadge">● Uživo za sve</span>` : ""}</div>
-      ${sheetHTML(cur.o, cur.hands, { dealer, big: document.body.classList.contains("tablemode") })}
+    return `<div class="zhead"><div><b>Zapisnik · ${dayGames.length + 1}. partija</b><span>${fmtDate(z.date)} · ${esc(z.book)} #${bookIdxIn(D, z.date, z.book, null)} · ruka ${nh}${cur.t0 ? ` · ⏱ od ${hhmm(cur.t0)} (${durTxt((Date.now() - cur.t0) / 1000)})` : ""}</span></div>${liveTopic() ? `<span class="livebadge">● Uživo za sve</span>` : ""}</div>
+      ${sheetHTML(cur.o, cur.hands, { dealer, edit: true, big: document.body.classList.contains("tablemode") })}
+      ${cur.hands.length ? `<p class="small muted">✏️ Greška u nekoj ranijoj ruci? Tapni njen broj levo u tabeli.</p>` : ""}
       <div class="row dealrow"><span>🃏 Deli ${nh}. ruku: <b style="color:${color(dealer)}">${esc(pname(dealer))}</b></span><button id="zDch" class="ghost small">Promeni delioca</button></div>
       ${S.zDch ? `<div class="chips">${st.active.map((id) => `<button class="chip ${dealer === id ? "on" : ""}" data-zdl="${id}">${esc(pname(id))}</button>`).join("")}</div>` : ""}
       <div class="box">
@@ -1267,6 +1277,40 @@ x - x 119**</pre>
         <button id="zAdd" class="primary" ${ready ? "" : "disabled"}>✔︎ Upiši ${nh}. ruku</button>
       </div>
       <div class="row">${cur.hands.length ? `<button id="zUndo" class="ghost">↩︎ Poništi poslednju ruku</button>` : ""}<button id="zFull" class="ghost">⛶ Ceo ekran</button><button id="zAbort" class="ghost">✖ Odbaci partiju</button></div>`;
+  }
+
+  // ✏️ Ispravka bilo koje upisane ruke: zbirovi ostalih se preračunaju sami
+  function vZapEdit(z) {
+    const cur = z.cur, i = S.zEdit, base = zCalc(cur.o, cur.hands.slice(0, i)), H = S.zh;
+    const others = base.active.filter((id) => id !== H.w);
+    const ready = H.w && others.every((id) => H.s[id] !== undefined && H.s[id] !== "");
+    const prev = (id) => { const v = H.s[id]; if (v === undefined || v === "") return `${base.tot[id]}`; const nt = base.tot[id] + (+v) * (H.j ? 2 : 1); return `${base.tot[id]} → ${nt}${nt >= 201 ? " · ispada" : ""}`; };
+    const P = S.zEditProblem;
+    return `<div class="zhead"><div><b>✏️ Ispravka ${i + 1}. ruke</b><span>Upiši ruku kako je stvarno bila; sve posle nje se preračuna samo.</span></div></div>
+      ${sheetHTML(cur.o, cur.hands, { edit: true, editing: i, big: document.body.classList.contains("tablemode") })}
+      <div class="box" id="zForm">
+        <div class="row dealrow"><span>🃏 Delio: <b style="color:${color(H.d)}">${esc(pname(H.d))}</b></span><button id="zDch" class="ghost small">Promeni delioca</button></div>
+        ${S.zDch ? `<div class="chips">${base.active.map((id) => `<button class="chip ${H.d === id ? "on" : ""}" data-zdl="${id}">${esc(pname(id))}</button>`).join("")}</div>` : ""}
+        <p class="small muted">Ko je završio ${i + 1}. ruku?</p>
+        <div class="chips">${base.active.map((id) => `<button class="pchip ${H.w === id ? "on" : ""}" style="--c:${color(id)}" data-zw="${id}">${esc(pname(id))}</button>`).join("")}</div>
+        ${H.w ? `<label class="chk left"><input type="checkbox" id="zJ" ${H.j ? "checked" : ""}> Završio žandarom (−20, ostalima duplo)</label>
+        <p class="small muted">Zbir karata u ruci${H.j ? " — upiši kako jeste, aplikacija duplira" : ""}:</p>
+        <div class="zin">${others.map((id) => `<label><span>${dot(id)}${esc(pname(id))}</span><input type="number" inputmode="numeric" min="0" step="1" data-zpts="${id}" value="${H.s[id] ?? ""}" aria-label="Zbir karata ${esc(pname(id))}"><small data-zprev="${id}">${prev(id)}</small></label>`).join("")}</div>` : ""}
+        ${P ? `<p class="small warn">⚠️ ${P.msg}</p>
+          <button id="zEditTrunc" class="primary">Sačuvaj i obriši ruke od ${P.k + 1}. nadalje</button>` : `<button id="zEditSave" class="primary" ${ready ? "" : "disabled"}>💾 Sačuvaj ispravku ${i + 1}. ruke</button>`}
+        <button id="zEditX" class="ghost">Otkaži</button>
+      </div>`;
+  }
+  // Da li ruke posle ispravke i dalje imaju smisla (ko ispada, ko završava ruku, kraj partije)
+  function zCheckHands(o, hands) {
+    for (let k = 0; k < hands.length; k++) {
+      const st = zCalc(o, hands.slice(0, k)), h = hands[k];
+      if (k && st.end) return { k, msg: `Posle ispravke partija se završava već posle ${k}. ruke (${esc(pname(st.end.w))} je ostao sam), a upisano je još ${hands.length - k} ${pl(hands.length - k, "ruka", "ruke", "ruku")}.` };
+      if (!st.active.includes(h.w)) return { k, msg: `Posle ispravke ${esc(pname(h.w))} ispada ranije, a u ${k + 1}. ruci je završio ruku.` };
+      const miss = st.active.filter((id) => id !== h.w && (h.s?.[id] === undefined || h.s?.[id] === ""));
+      if (miss.length) return { k, msg: `Posle ispravke ${names(miss)} ne ${miss.length > 1 ? "ispadaju" : "ispada"}, a u ${k + 1}. ruci ${miss.length > 1 ? "nemaju" : "nema"} upisan zbir.` };
+    }
+    return null;
   }
 
   function vZapEnd(z, st) {
@@ -1285,10 +1329,11 @@ x - x 119**</pre>
           <button class="chip ${h === "HIO" ? "on" : ""}" data-zh="HIO">⛳ Hole in one</button>`}</span></div>
         ${early.length ? `<div><span>Ispali ranije</span><b>${early.map((id) => `${esc(pname(id))} (${st.out[id] + 1}. ruka)`).join(", ")}</b></div>` : ""}
         <div><span>Konačno</span><span>${[e.w, ...e.l].map((id) => `${esc(pname(id))} ${st.tot[id]}`).join(" · ")}</span></div>
+        ${cur.t0 && cur.hands[cur.hands.length - 1]?.t ? `<div><span>Trajanje</span><span>⏱ ${hhmm(cur.t0)}–${hhmm(cur.hands[cur.hands.length - 1].t)} · ${durTxt((cur.hands[cur.hands.length - 1].t - cur.t0) / 1000)}</span></div>` : ""}
       </div>
-      <p class="small muted">Aplikacija je ovo prepoznala sama. Ako nešto nije tačno, poništi poslednju ruku i ispravi je.</p>
+      <p class="small muted">Aplikacija je ovo prepoznala sama. Ako nešto nije tačno, tapni broj te ruke u tabeli i ispravi je.</p>
       <button id="zSave" class="primary">✔︎ Upiši partiju u rezultate${admin ? " i objavi" : ""}</button>
-      ${sheetHTML(cur.o, cur.hands, {})}
+      ${sheetHTML(cur.o, cur.hands, { edit: true })}
       <button id="zUndo" class="primary ghost">↩︎ Poništi poslednju ruku</button>`;
   }
 
@@ -1343,7 +1388,7 @@ x - x 119**</pre>
       // zapamti raspored sedenja (i gde su sedeli oni koji sada ne igraju)
       const seat = [...o, ...zs.seat.filter((id) => !o.includes(id))];
       if (!zActiveBleja(z)) z = { v: 1, date: zs.date, salt: MMCrypto.newSalt() };
-      Object.assign(z, { book: zs.book, seat, done: false, cur: { o, hands: [] } });
+      Object.assign(z, { book: zs.book, seat, done: false, cur: { o, hands: [], t0: Date.now() } });
       S.zh = null; S.zs = null; S.zD0open = false; zSave(z); render(); window.scrollTo(0, 0);
     };
     const fin = $("#zFinish"); if (fin) fin.onclick = async () => {
@@ -1356,28 +1401,52 @@ x - x 119**</pre>
     };
     if (!z?.cur) return;
     const cur = z.cur, st = zCalc(cur.o, cur.hands), H = S.zh || (S.zh = { w: null, j: false, s: {}, d: null });
-    $$("[data-zw]").forEach((b) => b.onclick = () => { H.w = b.dataset.zw; delete H.s[H.w]; render(); const f = $("[data-zpts]"); if (f) f.focus(); });
+    const editing = S.zEdit != null && S.zEdit < cur.hands.length, base = editing ? zCalc(cur.o, cur.hands.slice(0, S.zEdit)) : st;
+    $$("[data-zedit]").forEach((b) => b.onclick = () => {
+      const i = +b.dataset.zedit, h = cur.hands[i]; if (!h) return;
+      if (!editing) S.zhPending = S.zh; // započeta nova ruka čeka
+      S.zEdit = i; S.zh = { w: h.w, j: !!h.j, s: { ...h.s }, d: h.d }; S.zEditProblem = null; S.zDch = false;
+      render(); $("#zForm")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    const endEdit = (msg) => { S.zEdit = null; S.zEditProblem = null; S.zh = S.zhPending || null; S.zhPending = null; S.zDch = false; S.zH = undefined; if (msg) toast(msg); render(); };
+    const ex = $("#zEditX"); if (ex) ex.onclick = () => endEdit();
+    const editedHands = () => {
+      const i = S.zEdit, s = {}; base.active.filter((id) => id !== H.w).forEach((id) => s[id] = +H.s[id] || 0);
+      return cur.hands.map((h, k) => k === i ? { ...h, w: H.w, j: !!H.j, d: H.d, s } : h);
+    };
+    const es = $("#zEditSave"); if (es) es.onclick = () => {
+      if (es.disabled) return;
+      const hs = editedHands(), P = zCheckHands(cur.o, hs);
+      if (P) { S.zEditProblem = P; return render(); }
+      const i = S.zEdit; cur.hands = hs; zSave(z); endEdit(`Ispravljena ${i + 1}. ruka`);
+    };
+    const et = $("#zEditTrunc"); if (et) et.onclick = async () => {
+      const P = S.zEditProblem, hs = editedHands();
+      if (!(await ask(`Brišu se ruke od ${P.k + 1}. nadalje (${hs.length - P.k}). Nastavljaš upis od ${P.k + 1}. ruke.`, "Sačuvaj i obriši"))) return;
+      const i = S.zEdit; cur.hands = hs.slice(0, P.k); S.zhPending = null; zSave(z); endEdit(`Ispravljena ${i + 1}. ruka`);
+    };
+    $$("[data-zw]").forEach((b) => b.onclick = () => { H.w = b.dataset.zw; delete H.s[H.w]; S.zEditProblem = null; render(); const f = $("[data-zpts]"); if (f) f.focus(); });
     const dch = $("#zDch"); if (dch) dch.onclick = () => { S.zDch = !S.zDch; render(); };
     $$("[data-zdl]").forEach((b) => b.onclick = () => { H.d = b.dataset.zdl; S.zDch = false; render(); });
-    const zj = $("#zJ"); if (zj) zj.onchange = (e) => { H.j = e.target.checked; render(); };
+    const zj = $("#zJ"); if (zj) zj.onchange = (e) => { H.j = e.target.checked; S.zEditProblem = null; render(); };
     const refresh = () => {
-      const others = st.active.filter((id) => id !== H.w);
-      $$("[data-zprev]").forEach((s) => { const id = s.dataset.zprev, v = H.s[id]; if (v === undefined || v === "") s.textContent = `${st.tot[id]}`; else { const nt = st.tot[id] + (+v) * (H.j ? 2 : 1); s.textContent = `${st.tot[id]} → ${nt}${nt >= 201 ? " · ispada" : ""}`; s.classList.toggle("warn", nt >= 201); } });
-      const btn = $("#zAdd"); if (btn) btn.disabled = !(H.w && others.every((id) => H.s[id] !== undefined && H.s[id] !== ""));
+      const others = base.active.filter((id) => id !== H.w);
+      $$("[data-zprev]").forEach((s) => { const id = s.dataset.zprev, v = H.s[id]; if (v === undefined || v === "") s.textContent = `${base.tot[id]}`; else { const nt = base.tot[id] + (+v) * (H.j ? 2 : 1); s.textContent = `${base.tot[id]} → ${nt}${nt >= 201 ? " · ispada" : ""}`; s.classList.toggle("warn", nt >= 201); } });
+      const btn = $("#zAdd") || $("#zEditSave"); if (btn) btn.disabled = !(H.w && others.every((id) => H.s[id] !== undefined && H.s[id] !== ""));
     };
     $$("[data-zpts]").forEach((i) => {
-      i.oninput = () => { H.s[i.dataset.zpts] = i.value === "" ? "" : Math.max(0, Math.round(+i.value) || 0); refresh(); };
-      i.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const all = $$("[data-zpts]"); const n = all[all.indexOf(i) + 1]; if (n) n.focus(); else $("#zAdd")?.click(); } };
+      i.oninput = () => { H.s[i.dataset.zpts] = i.value === "" ? "" : Math.max(0, Math.round(+i.value) || 0); if (S.zEditProblem) { S.zEditProblem = null; return render(); } refresh(); };
+      i.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const all = $$("[data-zpts]"); const n = all[all.indexOf(i) + 1]; if (n) n.focus(); else ($("#zAdd") || $("#zEditSave"))?.click(); } };
     });
     refresh();
     const add = $("#zAdd"); if (add) add.onclick = () => {
       if (add.disabled) return;
       const s = {}; st.active.filter((id) => id !== H.w).forEach((id) => s[id] = +H.s[id] || 0);
       const d = H.d && st.active.includes(H.d) ? H.d : zDealer(cur.o, cur.hands, st);
-      cur.hands.push({ w: H.w, j: !!H.j, d, s }); S.zh = null; S.zDch = false; S.zH = undefined; zSave(z); render(); window.scrollTo(0, 0);
+      cur.hands.push({ w: H.w, j: !!H.j, d, s, t: Date.now() }); S.zh = null; S.zDch = false; S.zH = undefined; zSave(z); render(); window.scrollTo(0, 0);
     };
     const un = $("#zUndo"); if (un) un.onclick = () => { const p = cur.hands.pop(); S.zh = p ? { w: p.w, j: p.j, s: { ...p.s }, d: p.d } : null; S.zH = undefined; zSave(z); render(); };
-    const ab = $("#zAbort"); if (ab) ab.onclick = async () => { if (!(await ask("Odbaciti ovu partiju (sve upisane ruke)?", "Odbaci partiju"))) return; z.cur = null; S.zh = null; zSave(z); render(); };
+    const ab = $("#zAbort"); if (ab) ab.onclick = async () => { if (!(await ask("Odbaciti ovu partiju (sve upisane ruke)?", "Odbaci partiju"))) return; z.cur = null; S.zh = null; S.zEdit = null; S.zhPending = null; zSave(z); render(); };
     const fu = $("#zFull"); if (fu) fu.onclick = tableMode;
     $$("[data-zh]").forEach((b) => b.onclick = () => { const v = b.dataset.zh; S.zH = v === "" ? null : v === "HIO" ? "HIO" : +v; render(); });
     const sv = $("#zSave"); if (sv) sv.onclick = async () => {
@@ -1386,6 +1455,8 @@ x - x 119**</pre>
       putGame(D, { date: z.date, book: z.book, gp: [...cur.o], w: e.w, t: e.t, l: [...e.l], h }, null);
       const g = D.games.reduce((a, b) => b.id > a.id ? b : a);
       g.o = [...cur.o]; g.r = cur.hands.map(packHand);
+      const tEnd = cur.hands[cur.hands.length - 1]?.t; // kraj = kad je upisana poslednja ruka
+      if (cur.t0 && tEnd) { g.ts = Math.round(cur.t0 / 1000); g.te = Math.round(tEnd / 1000); }
       saveDraft(); z.cur = null; z.last = { o: g.o, r: g.r }; S.zH = undefined; S.zs = null; zSave(z);
       toast(`Upisano: ${pname(e.w)} pobedio`); render(); window.scrollTo(0, 0);
       if (store.get("mm_admin")?.token) publish({ quiet: true, date: z.date });
@@ -1410,7 +1481,7 @@ x - x 119**</pre>
       try {
         const D = S.draft || S.data, day = D.days.find((d) => d.date === z.date);
         const games = day ? D.games.filter((g) => g.day === day.n).map((g) => ({ w: g.w, t: g.t, l: g.l, h: g.h ?? null })) : [];
-        const st = { v: 1, at: Date.now(), date: z.date, book: z.book, fin: !!z.done, games, cur: z.cur ? { o: z.cur.o, r: z.cur.hands.map(packHand) } : null, last: z.cur ? null : z.last || null };
+        const st = { v: 1, at: Date.now(), date: z.date, book: z.book, fin: !!z.done, games, cur: z.cur ? { o: z.cur.o, r: z.cur.hands.map(packHand), t0: z.cur.t0 || null } : null, last: z.cur ? null : z.last || null };
         let body = JSON.stringify(await MMCrypto.encrypt(st, S.password, 250000, z.salt));
         if (body.length > 3900) { st.last = null; body = JSON.stringify(await MMCrypto.encrypt(st, S.password, 250000, z.salt)); }
         if (body.length > 3900) return;
@@ -1456,7 +1527,7 @@ x - x 119**</pre>
     const last = !cur && st.last ? { o: st.last.o, hands: st.last.r.map(unpackHand) } : null;
     return `<div class="ptitle"><button class="back" id="liveBack" aria-label="Nazad">‹</button><div><h2>🔴 Bleja uživo · ${fmtDate(st.date)}</h2><p class="muted small">${esc(st.book || "")} · poslednja izmena u ${hm}${st.fin ? " · bleja završena" : ""}</p></div></div>
       ${ids.length ? `<div class="tags">${ids.map((id) => `<span class="wtag ${wc[id] ? "" : "zero"}" style="--c:${color(id)}">${esc(pname(id))} ${wc[id] || 0}</span>`).join("")}</div>` : ""}
-      ${cur ? `<h3>${st.games.length + 1}. partija · ruka ${cur.hands.length + 1}</h3>${sheetHTML(cur.o, cur.hands, { dealer: curSt.end ? null : zDealer(cur.o, cur.hands, curSt), big: document.body.classList.contains("tablemode") })}`
+      ${cur ? `<h3>${st.games.length + 1}. partija · ruka ${cur.hands.length + 1}${st.cur.t0 ? ` <span class="muted small">⏱ od ${hhmm(st.cur.t0)}</span>` : ""}</h3>${sheetHTML(cur.o, cur.hands, { dealer: curSt.end ? null : zDealer(cur.o, cur.hands, curSt), big: document.body.classList.contains("tablemode") })}`
         : last ? `<h3>Poslednja partija</h3>${sheetHTML(last.o, last.hands, { big: document.body.classList.contains("tablemode") })}` : `<p class="muted">Čeka se sledeća partija…</p>`}
       <div class="row"><button id="liveFull" class="ghost">⛶ Ceo ekran</button></div>
       ${st.games.length ? `<h3>Odigrane partije</h3><ol class="list">${st.games.map((g) => `<li>${dot(g.w)}<b>${esc(pname(g.w))}</b> ${gdesc(g)}${g.h != null ? " " + Stats.hlText(g.h) : ""}</li>`).join("")}</ol>` : ""}`;
