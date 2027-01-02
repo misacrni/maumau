@@ -1035,16 +1035,26 @@ x - x 119**</pre>
       <textarea id="shareText" rows="14">${esc(text)}</textarea>
       ${topic && admin ? `<button id="sendPush" class="primary">🔔 Pošalji notifikaciju igračima</button>` : ""}
       <button id="shareWa" class="primary ${topic && admin ? "ghost" : ""}">📣 Pošalji u WhatsApp grupu</button>`);
-    const sp = $("#sendPush"); if (sp) sp.onclick = async () => { sp.disabled = true; try { await ntfy(topic, "Mau Mau - novi rezultati", $("#shareText").value); sp.textContent = "✅ Notifikacija poslata"; } catch (e) { sp.disabled = false; toast("Greška: " + e.message); } };
+    const sp = $("#sendPush"); if (sp) sp.onclick = async () => { sp.disabled = true; try { await ntfy(topic, "Mau Mau - novi rezultati", $("#shareText").value); sp.textContent = "✅ Poslato — stiže za pola minuta"; } catch (e) { sp.disabled = false; toast("Greška: " + e.message); } };
     $("#shareWa").onclick = () => shareText($("#shareText").value);
   }
   function shareText(text) {
     if (navigator.share) return navigator.share({ text }).catch(() => {});
     window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
   }
-  function ntfy(topic, title, msg) {
-    return fetch("https://ntfy.sh/" + encodeURIComponent(topic), { method: "POST", body: msg, headers: { Title: encodeURIComponent(title).length === title.length ? title : "Mau Mau", Click: "https://misacrni.github.io/maumau/", Tags: "black_joker" } })
-      .then((r) => { if (!r.ok) throw new Error(r.status); });
+  // Slanje na ntfy. Od 1.1.2027. ntfy.sh odbija poruke poslate iz pregledača sa drugih sajtova
+  // (čitanje radi), pa admin šalje preko GitHub-a: repository_dispatch → Actions (.github/workflows/ntfy.yml) → ntfy.
+  // Za to je dovoljan isti token kao za objavu (Contents: Read and write). Stiže za ~15–40 s.
+  async function ntfy(topic, title, msg, extra = {}) {
+    const payload = { topic, message: msg, title: title || null, tags: extra.tags || ["black_joker"], click: extra.click === undefined ? "https://misacrni.github.io/maumau/" : extra.click };
+    const cfg = store.get("mm_admin");
+    if (cfg?.token && cfg.owner && cfg.repo) {
+      const r = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/dispatches`, { method: "POST", headers: { Authorization: `Bearer ${cfg.token}`, Accept: "application/vnd.github+json" }, body: JSON.stringify({ event_type: "ntfy", client_payload: payload }) });
+      if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? "GitHub token nema pravo za ovaj repozitorijum" : "GitHub " + r.status);
+      return;
+    }
+    const r = await fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify(payload) }); // bez tokena: direktno, ako ntfy ponovo dozvoli
+    if (!r.ok) throw new Error(r.status);
   }
   function canAdd() { const E = S.edit; return E && E.w && ((E.t === "F" && E.l.length === 1) || (E.t === "M" && E.l.length >= 2)); }
   // "Protiv više" -> tip partije: 2, 3 ili svi (A)
@@ -1152,7 +1162,7 @@ x - x 119**</pre>
     $$("[data-nophoto]").forEach((b) => b.onclick = () => { const p = D.players.find((x) => x.id === b.dataset.nophoto); delete p.photo; saveDraft(); render(); });
     $("#ntfyTopic").onchange = (e) => { D.settings = D.settings || {}; const v = e.target.value.trim().replace(/[^\w-]/g, ""); if (v) D.settings.ntfy = v; else delete D.settings.ntfy; saveDraft(); render(); };
     $("#ntfyGen").onclick = () => { D.settings = D.settings || {}; D.settings.ntfy = "maumau-" + Math.random().toString(36).slice(2, 10); saveDraft(); render(); };
-    $("#ntfyTest").onclick = async () => { const t = D.settings?.ntfy; if (!t) return toast("Prvo upiši ili generiši temu."); try { await ntfy(t, "Probna poruka", "Ako ovo vidiš, obaveštenja rade 🎉"); toast("Poslato"); } catch (e) { toast("Greška: " + e.message); } };
+    $("#ntfyTest").onclick = async () => { const t = D.settings?.ntfy; if (!t) return toast("Prvo upiši ili generiši temu."); try { await ntfy(t, "Probna poruka", "Ako ovo vidiš, obaveštenja rade 🎉"); toast("Poslato — treba da stigne za pola minuta", 4000); } catch (e) { toast("Greška: " + e.message); } };
     $("#setBox").ontoggle = (e) => { S.setOpen = e.target.open; };
     $("#adminOut").onclick = async () => { if (!(await ask("Obrisati GitHub token sa ovog uređaja?", "Obriši token"))) return; store.del("mm_admin"); store.del("mm_admin_on"); $("#navAdmin").classList.add("hidden"); S.view = "tabela"; $$("#nav button").forEach((x) => x.classList.toggle("on", x.dataset.v === "tabela")); toast("Admin odjavljen"); render(); };
     $$("[data-ren]").forEach((i) => i.onchange = () => { const p = D.players.find((x) => x.id === i.dataset.ren); if (i.value.trim()) { p.name = i.value.trim(); S.players = D.players; saveDraft(); render(); } });
@@ -1485,9 +1495,9 @@ x - x 119**</pre>
         let body = JSON.stringify(await MMCrypto.encrypt(st, S.password, 250000, z.salt));
         if (body.length > 3900) { st.last = null; body = JSON.stringify(await MMCrypto.encrypt(st, S.password, 250000, z.salt)); }
         if (body.length > 3900) return;
-        await fetch("https://ntfy.sh/" + encodeURIComponent(topic), { method: "POST", body });
+        await ntfy(topic, null, body, { tags: [], click: null });
       } catch { }
-    }, 300);
+    }, 1500);
   }
   const liveFresh = (st) => st && !st.fin && Date.now() - (st.at || 0) < 8 * 3600 * 1000;
   async function liveHandle(m) {

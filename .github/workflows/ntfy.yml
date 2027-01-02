@@ -1,0 +1,22 @@
+name: ntfy
+# Obaveštenja i „Uživo“ iz aplikacije idu preko ovog posla: ntfy.sh odbija poruke
+# poslate iz pregledača sa drugih sajtova, a sa servera ih prima. Admin ga pokreće
+# GitHub tokenom (repository_dispatch, isto pravo kao za objavu rezultata).
+# Tema i tekst poruke se ne ispisuju u logu.
+on:
+  repository_dispatch:
+    types: [ntfy]
+permissions: {}
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Pošalji na ntfy
+        run: |
+          topic=$(jq -r '.client_payload.topic // ""' "$GITHUB_EVENT_PATH")
+          if ! printf '%s' "$topic" | grep -Eq '^[A-Za-z0-9_-]{1,64}$'; then echo "neispravna tema"; exit 1; fi
+          jq -c '.client_payload | {topic, message, title, tags, click} | with_entries(select(.value != null and .value != "" and .value != []))' "$GITHUB_EVENT_PATH" > body.json
+          code=$(curl -sS -o resp.txt -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary @body.json https://ntfy.sh/)
+          echo "ntfy: $code"
+          [ "$code" = 200 ]
